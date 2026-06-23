@@ -268,6 +268,10 @@ tool0                           # launches the interactive menu (supports multi-
 
 ---
 
+## Author
+
+Made by **SINODA** — [github.com/Sinoda001](https://github.com/Sinoda001)
+
 ## License
 
 MIT © SINODA
