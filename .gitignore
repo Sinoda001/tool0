@@ -1,0 +1,16 @@
+# Secret tools — never publish
+hidden
+hidden_guide.txt
+tool0_guide.txt
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Scan results
+tool0_results/
+
+# OS junk
+.DS_Store
+Thumbs.db

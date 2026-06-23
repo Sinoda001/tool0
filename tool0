@@ -1,0 +1,674 @@
+#!/usr/bin/env bash
+# tool0 — port & vulnerability scanner (nmap wrapper)
+
+# ── Colors ────────────────────────────────────────────────────────────────────
+R='\033[0;31m'
+LR='\033[1;31m'
+G='\033[0;32m'
+LG='\033[1;32m'
+Y='\033[1;33m'
+LB='\033[1;34m'
+M='\033[0;35m'
+LM='\033[1;35m'
+C='\033[0;36m'
+LC='\033[1;36m'
+W='\033[1;37m'
+DIM='\033[2m'
+BOLD='\033[1m'
+X='\033[0m'
+
+OUTDIR="$HOME/tool0_results"
+mkdir -p "$OUTDIR"
+
+# ── Main banner ───────────────────────────────────────────────────────────────
+# ── Ghost animation frames ────────────────────────────────────────────────────
+_ghost_frame() {
+    local f=$1
+    if [[ $f -eq 0 ]]; then
+        echo -e "\r\033[K${W}          .-\"\"\"\"\"\"\"\"\"\"--."
+        echo -e "\r\033[K         /               \\"
+        echo -e "\r\033[K        /  ${Y}O${W}         ${Y}O${W}    \\"
+        echo -e "\r\033[K       |                   |"
+        echo -e "\r\033[K       |     ${Y}\\______/${W}      |"
+        echo -e "\r\033[K        \\                 /"
+        echo -e "\r\033[K         \`-____________-'"
+        echo -e "\r\033[K${Y}        /\\  /\\      /\\  /\\"
+        echo -e "\r\033[K       /  \\/  \\    /  \\/  \\"
+        echo -e "\r\033[K      (    (    )  (    )   )"
+        echo -e "\r\033[K       \\  / \\  /    \\  / \\ /"
+        echo -e "\r\033[K        \\/   \\/      \\/   \\/${X}"
+    else
+        echo -e "\r\033[K${W}          .-\"\"\"\"\"\"\"\"\"\"--."
+        echo -e "\r\033[K         /               \\"
+        echo -e "\r\033[K        /    ${Y}O${W}         ${Y}O${W}  \\"
+        echo -e "\r\033[K       |                   |"
+        echo -e "\r\033[K       |     ${Y}\\______/${W}      |"
+        echo -e "\r\033[K        \\                 /"
+        echo -e "\r\033[K         \`-____________-'"
+        echo -e "\r\033[K${Y}         /\\/\\        /\\/\\"
+        echo -e "\r\033[K        /    \\      /    \\"
+        echo -e "\r\033[K       (      )    (      )"
+        echo -e "\r\033[K        \\    /      \\    /"
+        echo -e "\r\033[K         \\/          \\/${X}"
+    fi
+}
+
+banner_main() {
+    echo ""
+    _ghost_frame 0
+    if [[ -t 1 ]]; then
+        for ((i=1; i<=14; i++)); do
+            printf "\033[12A"
+            _ghost_frame $(( i % 2 ))
+            sleep 0.15
+        done
+    fi
+    echo ""
+    echo -e "${LR}${BOLD}           T O O L 0   v 2 . 0${X}"
+    echo -e "${W}      Port & Vulnerability Scanner${X}"
+    echo -e "${DIM}      $(date '+%A, %Y-%m-%d  %H:%M:%S')${X}"
+    echo ""
+    echo -e "  ${Y}${BOLD}[!]${X} ${Y}Authorized use only. Scan only systems you own or have permission to test.${X}"
+    echo ""
+}
+
+# ── Mode banners ──────────────────────────────────────────────────────────────
+banner_quick() {
+    echo -e "${LG}"
+    echo "  ┌──────────────────────────────────────────────┐"
+    echo "  │   ██████╗ ██╗   ██╗██╗ ██████╗██╗  ██╗      │"
+    echo "  │  ██╔═══██╗██║   ██║██║██╔════╝██║ ██╔╝      │"
+    echo "  │  ██║   ██║██║   ██║██║██║     █████╔╝       │"
+    echo "  │  ██║▄▄ ██║██║   ██║██║██║     ██╔═██╗       │"
+    echo "  │  ╚██████╔╝╚██████╔╝██║╚██████╗██║  ██╗      │"
+    echo "  │   ╚══▀▀═╝  ╚═════╝ ╚═╝ ╚═════╝╚═╝  ╚═╝      │"
+    echo -e "  │        ${W}TOP 1000 PORTS  •  FAST MODE${LG}          │"
+    echo "  └──────────────────────────────────────────────┘"
+    echo -e "${X}"
+}
+
+banner_full() {
+    echo -e "${LC}"
+    echo "  ╔════════════════════════════════════════════════╗"
+    echo "  ║  ███████╗██╗   ██╗██╗     ██╗                 ║"
+    echo "  ║  ██╔════╝██║   ██║██║     ██║                 ║"
+    echo "  ║  █████╗  ██║   ██║██║     ██║                 ║"
+    echo "  ║  ██╔══╝  ██║   ██║██║     ██║                 ║"
+    echo "  ║  ██║     ╚██████╔╝███████╗███████╗            ║"
+    echo "  ║  ╚═╝      ╚═════╝ ╚══════╝╚══════╝            ║"
+    echo -e "  ║       ${W}ALL 65535 PORTS  •  DEEP SCAN${LC}           ║"
+    echo "  ╚════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_vuln() {
+    echo -e "${LR}"
+    echo "  ╔════════════════════════════════════════════════════╗"
+    echo "  ║  ██╗   ██╗██╗   ██╗██╗     ███╗   ██╗            ║"
+    echo "  ║  ██║   ██║██║   ██║██║     ████╗  ██║            ║"
+    echo "  ║  ██║   ██║██║   ██║██║     ██╔██╗ ██║            ║"
+    echo "  ║  ╚██╗ ██╔╝██║   ██║██║     ██║╚██╗██║            ║"
+    echo "  ║   ╚████╔╝ ╚██████╔╝███████╗██║ ╚████║            ║"
+    echo "  ║    ╚═══╝   ╚═════╝ ╚══════╝╚═╝  ╚═══╝            ║"
+    echo -e "  ║   ${Y}CVE DETECTION  •  EXPLOIT SCRIPTS  •  AUTH${LR}    ║"
+    echo "  ╚════════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_stealth() {
+    echo -e "${LM}"
+    echo "  ╔══════════════════════════════════════════════════════╗"
+    echo "  ║  ███████╗████████╗███████╗ █████╗ ██╗████████╗██╗  ║"
+    echo "  ║  ██╔════╝╚══██╔══╝██╔════╝██╔══██╗██║╚══██╔══╝██║  ║"
+    echo "  ║  ███████╗   ██║   █████╗  ███████║██║   ██║   ██║  ║"
+    echo "  ║  ╚════██║   ██║   ██╔══╝  ██╔══██║██║   ██║   ██║  ║"
+    echo "  ║  ███████║   ██║   ███████╗██║  ██║██║   ██║   ██║  ║"
+    echo "  ║  ╚══════╝   ╚═╝   ╚══════╝╚═╝  ╚═╝╚═╝   ╚═╝   ╚═╝  ║"
+    echo -e "  ║        ${W}SYN SCAN  •  LOW NOISE  •  ROOT REQ${LM}       ║"
+    echo "  ╚══════════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_udp() {
+    echo -e "${Y}"
+    echo "  ╔═══════════════════════════════════════════╗"
+    echo "  ║  ██╗   ██╗██████╗ ██████╗                ║"
+    echo "  ║  ██║   ██║██╔══██╗██╔══██╗               ║"
+    echo "  ║  ██║   ██║██║  ██║██████╔╝               ║"
+    echo "  ║  ██║   ██║██║  ██║██╔═══╝                ║"
+    echo "  ║  ╚██████╔╝██████╔╝██║                    ║"
+    echo "  ║   ╚═════╝ ╚═════╝ ╚═╝                    ║"
+    echo -e "  ║    ${W}TOP 200 UDP PORTS  •  ROOT REQUIRED${Y}    ║"
+    echo "  ╚═══════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_auto() {
+    echo -e "${LR}"
+    echo "  ╔══════════════════════════════════════════════════════════╗"
+    echo "  ║   █████╗ ██╗   ██╗████████╗ ██████╗                    ║"
+    echo "  ║  ██╔══██╗██║   ██║╚══██╔══╝██╔═══██╗                   ║"
+    echo "  ║  ███████║██║   ██║   ██║   ██║   ██║                   ║"
+    echo "  ║  ██╔══██║██║   ██║   ██║   ██║   ██║                   ║"
+    echo "  ║  ██║  ██║╚██████╔╝   ██║   ╚██████╔╝                   ║"
+    echo "  ║  ╚═╝  ╚═╝ ╚═════╝    ╚═╝    ╚═════╝                    ║"
+    echo -e "  ║      ${W}QUICK → VULN  •  FULL AUTO MODE${LR}               ║"
+    echo "  ╚══════════════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_discover() {
+    echo -e "${LB}"
+    echo "  ╔══════════════════════════════════════════════════════════╗"
+    echo "  ║  ██████╗ ██╗███████╗ ██████╗ ██████╗ ██╗   ██╗███████╗ ║"
+    echo "  ║  ██╔══██╗██║██╔════╝██╔════╝██╔═══██╗██║   ██║██╔════╝ ║"
+    echo "  ║  ██║  ██║██║███████╗██║     ██║   ██║██║   ██║█████╗   ║"
+    echo "  ║  ██║  ██║██║╚════██║██║     ██║   ██║╚██╗ ██╔╝██╔══╝   ║"
+    echo "  ║  ██████╔╝██║███████║╚██████╗╚██████╔╝ ╚████╔╝ ███████╗ ║"
+    echo "  ║  ╚═════╝ ╚═╝╚══════╝ ╚═════╝ ╚═════╝   ╚═══╝  ╚══════╝ ║"
+    echo -e "  ║           ${W}PING SWEEP  •  FIND LIVE HOSTS${LB}            ║"
+    echo "  ╚══════════════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_web() {
+    echo -e "${C}"
+    echo "  ╔══════════════════════════════════════════════════════╗"
+    echo "  ║  ██╗    ██╗███████╗██████╗                          ║"
+    echo "  ║  ██║    ██║██╔════╝██╔══██╗                         ║"
+    echo "  ║  ██║ █╗ ██║█████╗  ██████╔╝                         ║"
+    echo "  ║  ██║███╗██║██╔══╝  ██╔══██╗                         ║"
+    echo "  ║  ╚███╔███╔╝███████╗██████╔╝                         ║"
+    echo "  ║   ╚══╝╚══╝ ╚══════╝╚═════╝                          ║"
+    echo -e "  ║     ${W}HTTP  •  HTTPS  •  WEB APP ENUMERATION${C}      ║"
+    echo "  ╚══════════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_smb() {
+    echo -e "${W}"
+    echo "  ╔══════════════════════════════════════════════════╗"
+    echo "  ║  ███████╗███╗   ███╗██████╗                      ║"
+    echo "  ║  ██╔════╝████╗ ████║██╔══██╗                     ║"
+    echo "  ║  ███████╗██╔████╔██║██████╔╝                     ║"
+    echo "  ║  ╚════██║██║╚██╔╝██║██╔══██╗                     ║"
+    echo "  ║  ███████║██║ ╚═╝ ██║██████╔╝                     ║"
+    echo "  ║  ╚══════╝╚═╝     ╚═╝╚═════╝                      ║"
+    echo -e "  ║   ${Y}SHARES  •  USERS  •  VULNS  •  139/445${W}      ║"
+    echo "  ╚══════════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+banner_os() {
+    echo -e "${G}"
+    echo "  ╔══════════════════════════════════════════════╗"
+    echo "  ║   ██████╗ ███████╗                           ║"
+    echo "  ║  ██╔═══██╗██╔════╝                           ║"
+    echo "  ║  ██║   ██║███████╗                           ║"
+    echo "  ║  ██║   ██║╚════██║                           ║"
+    echo "  ║  ╚██████╔╝███████║                           ║"
+    echo "  ║   ╚═════╝ ╚══════╝                           ║"
+    echo -e "  ║   ${W}OS FINGERPRINTING  •  ROOT REQUIRED${G}      ║"
+    echo "  ╚══════════════════════════════════════════════╝"
+    echo -e "${X}"
+}
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+require_root() {
+    local mode="$1"
+    if [[ $EUID -ne 0 ]]; then
+        echo -e "${LR}${BOLD}  [!] This scan mode requires root. Run with: sudo tool0 $mode $TARGET${X}"
+        exit 1
+    fi
+}
+
+divider() {
+    local color="${1:-$DIM}"
+    echo -e "${color}  ══════════════════════════════════════════════════════${X}"
+}
+
+timing_label() {
+    case "$1" in
+        1) echo "Paranoid — slowest, stealthiest" ;;
+        2) echo "Polite" ;;
+        3) echo "Normal (default)" ;;
+        4) echo "Aggressive" ;;
+        5) echo "Insane — fastest" ;;
+    esac
+}
+
+# ── Suggest next steps based on open ports found ──────────────────────────────
+suggest_next() {
+    local outfile="$1"
+    local target="$2"
+    [[ ! -f "$outfile" ]] && return
+
+    local suggestions=()
+
+    grep -qE "^(80|443|8080|8443|8000|8888|3000|5000)/(tcp|udp)" "$outfile" && \
+        suggestions+=("  ${C}[→]${X} Web ports found   —  ${W}tool0 web $target${X}")
+
+    grep -qE "^(139|445)/(tcp|udp)" "$outfile" && \
+        suggestions+=("  ${C}[→]${X} SMB ports found   —  ${W}tool0 smb $target${X}")
+
+    grep -qE "^[0-9]+/(tcp|udp).*open" "$outfile" && \
+        suggestions+=("  ${C}[→]${X} Run vuln scan     —  ${W}tool0 vuln $target${X}")
+
+    if [[ ${#suggestions[@]} -gt 0 ]]; then
+        echo ""
+        echo -e "  ${Y}${BOLD}┌─ SUGGESTED NEXT STEPS ────────────────────────────────┐${X}"
+        for s in "${suggestions[@]}"; do
+            echo -e "  ${Y}│${X} $s"
+        done
+        echo -e "  ${Y}└───────────────────────────────────────────────────────┘${X}"
+    fi
+}
+
+# ── Help ──────────────────────────────────────────────────────────────────────
+usage() {
+    banner_main
+    echo -e "  ${LC}${BOLD}USAGE${X}   ${W}tool0 [mode] [target] [options]${X}"
+    echo ""
+    echo -e "  ${LC}${BOLD}MODES${X}"
+    echo -e "  ${LG}  quick   ${X}  ${DIM}▸${X}  Fast scan of top 1000 ports"
+    echo -e "  ${LC}  full    ${X}  ${DIM}▸${X}  All 65535 ports + service detection"
+    echo -e "  ${LR}  vuln    ${X}  ${DIM}▸${X}  Vulnerability scan (CVE/exploit/auth scripts)"
+    echo -e "  ${LM}  stealth ${X}  ${DIM}▸${X}  SYN stealth scan  ${Y}[requires root]${X}"
+    echo -e "  ${Y}  udp     ${X}  ${DIM}▸${X}  Top 200 UDP ports  ${Y}[requires root]${X}"
+    echo -e "  ${LB}  discover${X}  ${DIM}▸${X}  Ping sweep — find live IPs in a subnet"
+    echo -e "  ${LR}  auto    ${X}  ${DIM}▸${X}  Full auto: quick scan then vuln scan on open ports"
+    echo -e "  ${C}  web     ${X}  ${DIM}▸${X}  HTTP/HTTPS enumeration on common web ports"
+    echo -e "  ${W}  smb     ${X}  ${DIM}▸${X}  SMB enumeration — shares, users, vulns"
+    echo -e "  ${G}  os      ${X}  ${DIM}▸${X}  OS fingerprinting  ${Y}[requires root]${X}"
+    echo ""
+    echo -e "  ${LC}${BOLD}TARGETS${X}"
+    echo -e "  ${W}  192.168.1.1${X}        Single IP"
+    echo -e "  ${W}  192.168.1.0/24${X}     Subnet"
+    echo -e "  ${W}  192.168.1.1-50${X}     IP range"
+    echo -e "  ${W}  targets.txt${X}        File with one IP/host per line"
+    echo ""
+    echo -e "  ${LC}${BOLD}OPTIONS${X}"
+    echo -e "  ${W}  -p${X} ${C}<ports>${X}   Custom ports  ${DIM}(e.g. 22,80,443 or 1-1024)${X}"
+    echo -e "  ${W}  -o${X} ${C}<file>${X}    Save output to custom file"
+    echo -e "  ${W}  -t${X} ${C}<1-5>${X}     Timing  ${DIM}(1=slow → 5=fastest)${X}  ${DIM}[default: 3]${X}"
+    echo -e "  ${W}  -h${X}            Show this help"
+    echo ""
+    echo -e "  ${LC}${BOLD}EXAMPLES${X}"
+    echo -e "  ${DIM}  \$${X} ${LG}tool0 quick 192.168.1.1${X}"
+    echo -e "  ${DIM}  \$${X} ${LC}tool0 full 10.0.0.0/24 -t 4${X}"
+    echo -e "  ${DIM}  \$${X} ${LR}tool0 vuln 192.168.1.100 -p 80,443,8080${X}"
+    echo -e "  ${DIM}  \$${X} ${LB}tool0 discover 192.168.1.0/24${X}"
+    echo -e "  ${DIM}  \$${X} ${LM}sudo tool0 stealth 10.10.10.5${X}"
+    echo -e "  ${DIM}  \$${X} ${C}tool0 web 192.168.1.1${X}"
+    echo -e "  ${DIM}  \$${X} ${W}tool0 smb 192.168.1.1${X}"
+    echo -e "  ${DIM}  \$${X} ${G}sudo tool0 os 192.168.1.1${X}"
+    echo -e "  ${DIM}  \$${X} ${Y}tool0 quick web smb 192.168.1.1${X}   ${DIM}# multi-mode${X}"
+    echo ""
+    exit 0
+}
+
+# ── Interactive menu (shown when no args given) ───────────────────────────────
+interactive_menu() {
+    banner_main
+    echo -e "  ${LC}${BOLD}╔─ SELECT A SCAN MODE ──────────────────────────────────╗${X}"
+    echo -e "  ${LC}║${X}"
+    echo -e "  ${LC}║${X}  ${LG} [1]${X}  quick    ${DIM}▸${X}  Fast scan · Top 1000 ports"
+    echo -e "  ${LC}║${X}  ${LC} [2]${X}  full     ${DIM}▸${X}  All 65535 ports · Deep scan"
+    echo -e "  ${LC}║${X}  ${LR} [3]${X}  vuln     ${DIM}▸${X}  CVE detection · Exploit scripts"
+    echo -e "  ${LC}║${X}  ${LM} [4]${X}  stealth  ${DIM}▸${X}  SYN stealth scan ${Y}[root]${X}"
+    echo -e "  ${LC}║${X}  ${Y} [5]${X}  udp      ${DIM}▸${X}  Top 200 UDP ports ${Y}[root]${X}"
+    echo -e "  ${LC}║${X}  ${LB} [6]${X}  discover ${DIM}▸${X}  Ping sweep · Find live hosts"
+    echo -e "  ${LC}║${X}  ${LR} [7]${X}  auto     ${DIM}▸${X}  Quick → Vuln auto mode"
+    echo -e "  ${LC}║${X}  ${C} [8]${X}  web      ${DIM}▸${X}  HTTP/HTTPS enumeration"
+    echo -e "  ${LC}║${X}  ${W} [9]${X}  smb      ${DIM}▸${X}  SMB shares · Users · Vulns"
+    echo -e "  ${LC}║${X}  ${G}[10]${X}  os       ${DIM}▸${X}  OS fingerprinting ${Y}[root]${X}"
+    echo -e "  ${LC}║${X}"
+    echo -e "  ${LC}╚───────────────────────────────────────────────────────╝${X}"
+    echo ""
+    echo -ne "  ${W}Mode(s)${X} [1-10, space-separated for multiple]: "
+    read -r -a choices
+
+    MODES=()
+    for choice in "${choices[@]}"; do
+        case "$choice" in
+            1)  MODES+=("quick") ;;
+            2)  MODES+=("full") ;;
+            3)  MODES+=("vuln") ;;
+            4)  MODES+=("stealth") ;;
+            5)  MODES+=("udp") ;;
+            6)  MODES+=("discover") ;;
+            7)  MODES+=("auto") ;;
+            8)  MODES+=("web") ;;
+            9)  MODES+=("smb") ;;
+            10) MODES+=("os") ;;
+            *)  echo -e "\n  ${R}[!] Invalid choice: $choice${X}"; exit 1 ;;
+        esac
+    done
+
+    if [[ ${#MODES[@]} -eq 0 ]]; then
+        echo -e "  ${R}[!] No mode selected.${X}"; exit 1
+    fi
+
+    echo ""
+    echo -ne "  ${W}Target${X} (IP / subnet / file): "
+    read -r TARGET
+
+    if [[ -z "$TARGET" ]]; then
+        echo -e "  ${R}[!] No target specified.${X}"; exit 1
+    fi
+
+    echo -ne "  ${W}Custom ports${X} (blank = mode default): "
+    read -r PORTS
+
+    echo -ne "  ${W}Timing${X} [1-5, blank = 3]: "
+    read -r timing_input
+    [[ -n "$timing_input" ]] && TIMING="$timing_input"
+
+    echo -ne "  ${W}Output file${X} (blank = skip): "
+    read -r OUTFILE
+
+    echo ""
+}
+
+# ── Main scan ─────────────────────────────────────────────────────────────────
+run_scan() {
+    local mode="$1"
+    local target="$2"
+    local ports="$3"
+    local timing="$4"
+    local outfile="$5"
+    local timestamp="${6:-$(date '+%Y%m%d_%H%M%S')}"
+    local safe_target
+    safe_target=$(echo "$target" | tr '/:' '__')
+    local auto_out="$OUTDIR/${mode}_${safe_target}_${timestamp}"
+
+    local nmap_cmd="nmap -T${timing}"
+
+    case "$mode" in
+        quick)
+            banner_quick
+            echo -e "  ${LG}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${LG}${BOLD}MODE  ${X}  Top 1000 ports · Service detection"
+            nmap_cmd+=" -sV --open"
+            if [[ $EUID -eq 0 ]]; then
+                nmap_cmd+=" -O --osscan-guess"
+                echo -e "  ${G}${BOLD}OS DET${X}  Enabled (running as root)"
+            fi
+            ;;
+        full)
+            banner_full
+            echo -e "  ${LC}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${LC}${BOLD}MODE  ${X}  All 65535 ports · Scripts · Versions"
+            nmap_cmd+=" -sV -sC -p- --open"
+            if [[ $EUID -eq 0 ]]; then
+                nmap_cmd+=" -O --osscan-guess"
+                echo -e "  ${G}${BOLD}OS DET${X}  Enabled (running as root)"
+            fi
+            ;;
+        vuln)
+            banner_vuln
+            echo -e "  ${LR}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${LR}${BOLD}MODE  ${X}  CVE detection · Exploit scripts · Auth checks"
+            nmap_cmd+=" -sV -sC --script=vuln,exploit,auth --open"
+            ;;
+        stealth)
+            require_root "$mode"
+            banner_stealth
+            echo -e "  ${LM}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${LM}${BOLD}MODE  ${X}  SYN stealth · Low noise · Root"
+            nmap_cmd+=" -sS -sV -O --osscan-guess --open"
+            echo -e "  ${G}${BOLD}OS DET${X}  Enabled"
+            ;;
+        udp)
+            require_root "$mode"
+            banner_udp
+            echo -e "  ${Y}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${Y}${BOLD}MODE  ${X}  Top 200 UDP ports"
+            nmap_cmd+=" -sU --top-ports 200"
+            ;;
+        discover)
+            banner_discover
+            echo -e "  ${LB}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${LB}${BOLD}MODE  ${X}  Ping sweep · Live host detection"
+            nmap_cmd+=" -sn"
+            ;;
+        web)
+            banner_web
+            echo -e "  ${C}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${C}${BOLD}MODE  ${X}  HTTP/HTTPS · Headers · Methods · Directories"
+            echo -e "  ${C}${BOLD}PORTS ${X}  80, 443, 8080, 8443, 8000, 8888, 3000, 5000"
+            nmap_cmd+=" -sV --script=http-title,http-headers,http-methods,http-enum,http-auth-finder,http-robots.txt,http-server-header,http-vuln-cve2011-3192,http-vuln-cve2014-8877,http-vuln-cve2017-5638,http-shellshock --open"
+            [[ -z "$ports" ]] && ports="80,443,8080,8443,8000,8888,3000,5000"
+            ;;
+        smb)
+            banner_smb
+            echo -e "  ${W}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${W}${BOLD}MODE  ${X}  SMB shares · Users · Security · Vulns"
+            echo -e "  ${W}${BOLD}PORTS ${X}  139, 445"
+            nmap_cmd+=" -sV --script=smb-enum-shares,smb-enum-users,smb-security-mode,smb-os-discovery,smb-vuln-ms08-067,smb-vuln-ms17-010,smb-vuln-cve2009-3103,smb-vuln-cve-2017-7494 --open"
+            [[ -z "$ports" ]] && ports="139,445"
+            ;;
+        os)
+            require_root "$mode"
+            banner_os
+            echo -e "  ${G}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${G}${BOLD}MODE  ${X}  OS fingerprinting · TTL · TCP/IP stack analysis"
+            nmap_cmd+=" -O --osscan-guess -sV --open"
+            ;;
+        auto)
+            banner_auto
+            echo -e "  ${LR}${BOLD}TARGET${X}  ${W}$target${X}"
+            echo -e "  ${LR}${BOLD}MODE  ${X}  Auto: Quick scan → Vuln scan on open ports"
+            echo -e "  ${C}${BOLD}TIMING${X}  T${timing} — $(timing_label "$timing")"
+            divider "$LC"
+            echo ""
+            echo -e "  ${Y}[*]${X} ${W}Phase 1 — Quick scan...${X}"
+            echo ""
+            local quick_out="$OUTDIR/auto_quick_${safe_target}_${timestamp}"
+            local vuln_out="$OUTDIR/auto_vuln_${safe_target}_${timestamp}"
+            local quick_cmd="nmap -T${timing} -sV --open"
+            [[ $EUID -eq 0 ]] && quick_cmd+=" -O --osscan-guess"
+            $quick_cmd "$target" -oN "${quick_out}.txt" -oX "${quick_out}.xml"
+            local open_ports
+            open_ports=$(grep -E "^[0-9]+/(tcp|udp)" "${quick_out}.txt" | awk -F'/' '{print $1}' | paste -sd, -)
+            echo ""
+            echo -e "  ${LG}[+]${X} Quick scan complete. Open ports: ${W}${open_ports:-none}${X}"
+            echo ""
+            if [[ -z "$open_ports" ]]; then
+                echo -e "  ${LR}[!]${X} No open ports found. Skipping vuln scan."
+            else
+                echo -e "  ${Y}[*]${X} ${W}Phase 2 — Vuln scan on ports: ${open_ports}${X}"
+                echo ""
+                nmap -T"${timing}" -sV -sC --script=vuln,exploit,auth --open -p "$open_ports" "$target" -oN "${vuln_out}.txt" -oX "${vuln_out}.xml"
+            fi
+            echo ""
+            divider "$LG"
+            echo ""
+            echo -e "  ${LG}${BOLD}[✔] Auto scan complete!${X}"
+            echo -e "  ${G}[+]${X} Quick results  →  ${W}${quick_out}.txt${X}"
+            [[ -n "$open_ports" ]] && echo -e "  ${G}[+]${X} Vuln results   →  ${W}${vuln_out}.txt${X}"
+            echo ""
+            echo -e "  ${LC}${BOLD}┌─ OPEN PORTS SUMMARY ──────────────────────────────────┐${X}"
+            local found=0
+            while IFS= read -r line; do
+                echo -e "  ${LC}│${X}  ${LG}${line}${X}"
+                ((found++))
+            done < <(grep -E "^[0-9]+/(tcp|udp)" "${quick_out}.txt" | \
+                     awk '{printf "%-22s %-8s %s\n", $1, $2, substr($0, index($0,$3))}')
+            [[ $found -eq 0 ]] && echo -e "  ${LC}│${X}  ${DIM}(none found or host is down)${X}"
+            echo -e "  ${LC}└───────────────────────────────────────────────────────┘${X}"
+            if [[ -f "${vuln_out}.txt" ]]; then
+                local vuln_count
+                vuln_count=$(grep -c "VULNERABLE\|CVE-\|EXPLOITABLE" "${vuln_out}.txt" 2>/dev/null || true)
+                if [[ "$vuln_count" -gt 0 ]]; then
+                    echo ""
+                    echo -e "  ${LR}${BOLD}[!!!] ${vuln_count} POTENTIAL VULNERABILITIES DETECTED${X}"
+                    grep -E "VULNERABLE|CVE-[0-9]" "${vuln_out}.txt" | head -10 | \
+                        while IFS= read -r line; do
+                            echo -e "  ${R}  ▸ ${line}${X}"
+                        done
+                fi
+            fi
+            suggest_next "${quick_out}.txt" "$target"
+            echo ""
+            return
+            ;;
+    esac
+
+    [[ -n "$ports" ]] && { echo -e "  ${C}${BOLD}PORTS ${X}  $ports"; nmap_cmd+=" -p $ports"; }
+    echo -e "  ${C}${BOLD}TIMING${X}  T${timing} — $(timing_label "$timing")"
+    divider "$LC"
+    echo ""
+
+    if [[ -f "$target" ]]; then
+        nmap_cmd+=" -iL \"$target\""
+    else
+        nmap_cmd+=" $target"
+    fi
+
+    nmap_cmd+=" -oN \"${auto_out}.txt\" -oX \"${auto_out}.xml\""
+
+    echo -e "  ${DIM}cmd: ${nmap_cmd}${X}"
+    echo ""
+    divider "$DIM"
+    echo ""
+
+    eval "$nmap_cmd"
+
+    echo ""
+    divider "$LG"
+    echo ""
+    echo -e "  ${LG}${BOLD}[✔] Scan complete!${X}"
+    echo -e "  ${G}[+]${X} Results  →  ${W}${auto_out}.txt${X}"
+
+    if [[ -n "$outfile" ]]; then
+        cp "${auto_out}.txt" "$outfile"
+        echo -e "  ${G}[+]${X} Copied   →  ${W}${outfile}${X}"
+    fi
+
+    if [[ -f "${auto_out}.txt" ]]; then
+        echo ""
+        echo -e "  ${LC}${BOLD}┌─ OPEN PORTS SUMMARY ──────────────────────────────────┐${X}"
+        local found=0
+        while IFS= read -r line; do
+            echo -e "  ${LC}│${X}  ${LG}${line}${X}"
+            ((found++))
+        done < <(grep -E "^[0-9]+/(tcp|udp)" "${auto_out}.txt" | \
+                 awk '{printf "%-22s %-8s %s\n", $1, $2, substr($0, index($0,$3))}')
+        [[ $found -eq 0 ]] && echo -e "  ${LC}│${X}  ${DIM}(none found or host is down)${X}"
+        echo -e "  ${LC}└───────────────────────────────────────────────────────┘${X}"
+
+        if [[ "$mode" == "discover" ]]; then
+            echo ""
+            echo -e "  ${LB}${BOLD}┌─ LIVE HOSTS ──────────────────────────────────────────┐${X}"
+            local hosts=0
+            while IFS= read -r line; do
+                echo -e "  ${LB}│${X}  ${W}${line}${X}"
+                ((hosts++))
+            done < <(grep "Nmap scan report for" "${auto_out}.txt" | awk '{print $NF}')
+            [[ $hosts -eq 0 ]] && echo -e "  ${LB}│${X}  ${DIM}(no live hosts found)${X}"
+            echo -e "  ${LB}└───────────────────────────────────────────────────────┘${X}"
+        fi
+
+        if [[ "$mode" == "os" ]]; then
+            echo ""
+            echo -e "  ${G}${BOLD}┌─ OS DETECTION ────────────────────────────────────────┐${X}"
+            local os_found=0
+            while IFS= read -r line; do
+                echo -e "  ${G}│${X}  ${W}${line}${X}"
+                ((os_found++))
+            done < <(grep -E "OS:|OS details:|Running:|Aggressive OS" "${auto_out}.txt")
+            [[ $os_found -eq 0 ]] && echo -e "  ${G}│${X}  ${DIM}(could not determine OS — try more ports)${X}"
+            echo -e "  ${G}└───────────────────────────────────────────────────────┘${X}"
+        fi
+
+        local vuln_count
+        vuln_count=$(grep -c "VULNERABLE\|CVE-\|EXPLOITABLE" "${auto_out}.txt" 2>/dev/null || true)
+        if [[ "$vuln_count" -gt 0 ]]; then
+            echo ""
+            echo -e "  ${LR}${BOLD}[!!!] ${vuln_count} POTENTIAL VULNERABILITIES DETECTED${X}"
+            echo -e "  ${LR}[!]${X} Review: ${W}${auto_out}.txt${X}"
+            echo ""
+            grep -E "VULNERABLE|CVE-[0-9]" "${auto_out}.txt" | head -10 | \
+                while IFS= read -r line; do
+                    echo -e "  ${R}  ▸ ${line}${X}"
+                done
+        fi
+
+        suggest_next "${auto_out}.txt" "$target"
+    fi
+
+    echo ""
+}
+
+# ── Argument parsing ──────────────────────────────────────────────────────────
+MODES=()
+TARGET=""
+PORTS=""
+TIMING=3
+OUTFILE=""
+
+if [[ $# -eq 0 ]]; then
+    interactive_menu
+else
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            quick|full|vuln|stealth|udp|discover|auto|web|smb|os)
+                MODES+=("$1"); shift ;;
+            -p) PORTS="$2"; shift 2 ;;
+            -o) OUTFILE="$2"; shift 2 ;;
+            -t) TIMING="$2"; shift 2 ;;
+            -h|--help) usage ;;
+            *)
+                if [[ -z "$TARGET" ]]; then
+                    TARGET="$1"; shift
+                else
+                    echo -e "${R}[!] Unknown argument: $1${X}"; usage
+                fi
+                ;;
+        esac
+    done
+
+    if [[ ${#MODES[@]} -eq 0 ]]; then
+        echo -e "${R}[!] No scan mode specified.${X}"; usage
+    fi
+
+    if [[ -z "$TARGET" ]]; then
+        echo -e "${R}[!] No target specified.${X}"; usage
+    fi
+fi
+
+if ! [[ "$TIMING" =~ ^[1-5]$ ]]; then
+    echo -e "${R}[!] Timing must be 1-5.${X}"; exit 1
+fi
+
+banner_main
+
+if [[ ${#MODES[@]} -gt 1 ]]; then
+    echo -e "  ${Y}${BOLD}[*] Multi-mode scan — ${#MODES[@]} modes queued: ${MODES[*]}${X}"
+    echo -e "  ${Y}${BOLD}[*] Target: ${W}$TARGET${X}"
+    echo ""
+fi
+
+MULTI_TIMESTAMP=$(date '+%Y%m%d_%H%M%S')
+COMPLETED=()
+
+for MODE in "${MODES[@]}"; do
+    [[ ${#MODES[@]} -gt 1 ]] && echo -e "  ${LC}${BOLD}── Starting: ${MODE} ──────────────────────────────────────${X}\n"
+    run_scan "$MODE" "$TARGET" "$PORTS" "$TIMING" "$OUTFILE" "$MULTI_TIMESTAMP"
+    COMPLETED+=("$MODE")
+done
+
+if [[ ${#MODES[@]} -gt 1 ]]; then
+    safe_target=$(echo "$TARGET" | tr '/:' '__')
+    echo ""
+    echo -e "  ${LG}${BOLD}┌─ ALL SCANS COMPLETE ───────────────────────────────────┐${X}"
+    for m in "${COMPLETED[@]}"; do
+        local result="$OUTDIR/${m}_${safe_target}_${MULTI_TIMESTAMP}.txt"
+        if [[ -f "$result" ]]; then
+            echo -e "  ${LG}│${X}  ${W}${m}${X}  →  ${DIM}${result}${X}"
+        fi
+    done
+    echo -e "  ${LG}└────────────────────────────────────────────────────────┘${X}"
+    echo ""
+fi
